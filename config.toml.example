@@ -1,4 +1,4 @@
-# cache-necromancer 설정 (v0.13.0)
+# cache-necromancer 설정 (v0.14.0)
 # 이 파일은 첫 hook 실행 시 자동 생성됨.
 # 바꾼 값은 열린 세션 모두에 바로 반영된다 (띠·깨우기 시점은 최대 5초 안).
 
@@ -10,3 +10,4 @@ language = "en"                       # 메시지 언어: ko | en | ja | zh
 
 [display]
 countdown = true                      # 입력창 아래 띠에 캐시 남은 시간 카운트다운 (Claude Code v2.1.286+)
+strip_position = "bottom"             # 띠 위치: bottom = 힌트 줄 아래 | top = 힌트 줄 위

@@ -8,6 +8,7 @@ import type {
   CacheNecromancerLanguage,
   CacheNecromancerMarker,
   CacheNecromancerNote,
+  CacheNecromancerStripPosition,
   CacheNecromancerTime,
 } from '../types'
 
@@ -17,6 +18,7 @@ const DEFAULT_CONFIG: CacheNecromancerConfig = {
   countdown: true,
   language: 'en',
   autoWakes: 2,
+  stripPosition: 'bottom',
 }
 
 const base = atom({ plugin: 'cache-necromancer', key: 'base' } as const, null as CacheNecromancerTime)
@@ -25,10 +27,10 @@ const expiredFor = atom({ plugin: 'cache-necromancer', key: 'expiredFor' } as co
 const wokeFor = atom({ plugin: 'cache-necromancer', key: 'wokeFor' } as const, null as CacheNecromancerTime)
 // v0.13.0 에서 숫자(chargedAt)가 깨우기 자격 서명 문자열로 바뀌었다. 옛 숫자 값은 shape 가 달라 null(리로드 직후)로 읽힌다
 const wokeCharge = atom({ plugin: 'cache-necromancer', key: 'wokeCharge' } as const, null as string | null, { shape: 'v0.13' })
-// label·config 는 v0.12.0 에서 모양이 바뀌었다(arm·notify·grace 삭제, autoWakes 추가). shape 태그가 다르면 리로드 전(옛 코드)이 남긴 값은
-// 없는 것으로 읽혀 초기값에서 시작한다. 모양을 다시 바꾸면 태그도 올린다
-const label = atom({ plugin: 'cache-necromancer', key: 'label' } as const, null as CacheNecromancerLabel, { shape: 'v0.12' })
-const config = atom({ plugin: 'cache-necromancer', key: 'config' } as const, DEFAULT_CONFIG, { shape: 'v0.12' })
+// label·config 는 모양이 바뀔 때마다 태그를 올린다 (v0.12: arm·notify·grace 삭제·autoWakes 추가, v0.14: label.color(글자색) → bg(배경색)·
+// config.stripPosition 추가). shape 태그가 다르면 리로드 전(옛 코드)이 남긴 값은 없는 것으로 읽혀 초기값에서 시작한다
+const label = atom({ plugin: 'cache-necromancer', key: 'label' } as const, null as CacheNecromancerLabel, { shape: 'v0.14' })
+const config = atom({ plugin: 'cache-necromancer', key: 'config' } as const, DEFAULT_CONFIG, { shape: 'v0.14' })
 const marker = atom({ plugin: 'cache-necromancer', key: 'marker' } as const, null as CacheNecromancerMarker)
 const markerReadAt = atom({ plugin: 'cache-necromancer', key: 'markerReadAt' } as const, null as CacheNecromancerTime)
 const tickErrorLogged = atom({ plugin: 'cache-necromancer', key: 'tickErrorLogged' } as const, false)
@@ -43,14 +45,14 @@ const paneNote = atom({ plugin: 'cache-necromancer', key: 'paneNote' } as const,
 const MIN_MS = 60 * 1000
 // scripts/refresh.py 의 PING_PREFIX 와 같다 (on_user_prompt.py 도 이 문자열로 ping 을 거른다)
 const PING_PREFIX = '[cn:keepalive'
-// 띠 배경과 카운트다운 글자색. 남은 시간 10분 구간마다 한 색 (60~50분 회청 → 파랑 → 초록 → 노랑 → 주황 → 10~0분·만료 빨강).
-// 배경 #1f2d3d 대비(WCAG): 7.92 · 7.72 · 9.11 · 9.40 · 7.93 · 5.58 :1 — 모두 4.5:1 이상.
-// 경계는 표시 초 기준으로 위 구간에 넣는다 (50:00 은 회청, 49:59 부터 파랑). ttl 이 60분이 아니어도 남은 분으로만 정한다
-const STRIP = '#1f2d3d'
-const LEVEL_COLOR = ['#ff7b7b', '#ffb454', '#f2d16b', '#8fe3a1', '#8ec5ff', '#b8c4d4'] as const
-const EXPIRED_COLOR = '#ff7b7b'
-// 뒤 정보(살린 횟수·남은 깨우기)는 남은 시간과 무관해 회청 그대로 둔다 (7.92:1)
-const EXTRA_COLOR = '#b8c4d4'
+// 띠 배경은 남은 시간 3단계: 40분 이상 초록 → 10분 이상 주황 → 10분 미만·만료 빨강.
+// 경계는 표시 초 기준으로 위 구간에 넣는다 (40:00 은 초록, 39:59 부터 주황 · 10:00 은 주황, 09:59 부터 빨강). ttl 이 60분이 아니어도 남은 초로만 정한다
+const BG_GREEN = '#4fae70'
+const BG_ORANGE = '#e0a040'
+const BG_RED = '#e06c66'
+// 글자는 카운트다운·뒤 정보 모두 한 색. 대비(WCAG): 초록 6.85 · 주황 8.34 · 빨강 5.85 :1 — 모두 4.5:1 이상
+const INK = '#111111'
+const bgFor = (sec: number) => (sec >= 2400 ? BG_GREEN : sec >= 600 ? BG_ORANGE : BG_RED)
 // 띠가 숨는 백그라운드 에이전트 상태 (idle·종료는 사용자 입력을 막지 않으므로 제외)
 const BUSY_AGENT = new Set(['pending', 'running', 'waiting'])
 // 띠 뒤 정보(살린 횟수·남은 깨우기)의 구분자와, marker 파일을 다시 읽는 간격
@@ -177,6 +179,7 @@ async function cnRoot($: EngineInterface): Promise<string | undefined> {
 }
 
 const LANGUAGES: readonly unknown[] = ['ko', 'en', 'ja', 'zh']
+const STRIP_POSITIONS: readonly unknown[] = ['bottom', 'top']
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isMinutes = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1
 
@@ -184,10 +187,17 @@ const isMinutes = (v: unknown): v is number => Number.isInteger(v) && (v as numb
 function toConfig(data: unknown): CacheNecromancerConfig | null {
   const c = isRecord(data) ? data['config'] : undefined
   if (!isRecord(c)) return null
-  const { ttlMinutes, warnAfterMinutes, autoWakes, countdown, language } = c
+  const { ttlMinutes, warnAfterMinutes, autoWakes, countdown, language, stripPosition } = c
   if (!isMinutes(ttlMinutes) || !isMinutes(warnAfterMinutes) || !Number.isInteger(autoWakes)) return null
-  if (typeof countdown !== 'boolean' || !LANGUAGES.includes(language)) return null
-  return { ttlMinutes, warnAfterMinutes, autoWakes: autoWakes as number, countdown, language: language as CacheNecromancerLanguage }
+  if (typeof countdown !== 'boolean' || !LANGUAGES.includes(language) || !STRIP_POSITIONS.includes(stripPosition)) return null
+  return {
+    ttlMinutes,
+    warnAfterMinutes,
+    autoWakes: autoWakes as number,
+    countdown,
+    language: language as CacheNecromancerLanguage,
+    stripPosition: stripPosition as CacheNecromancerStripPosition,
+  }
 }
 
 // --json 의 items 중 패널 한 줄 모양인 것만 (없으면 빈 목록)
@@ -329,14 +339,14 @@ function fit(line: NonNullable<CacheNecromancerLabel>, width: number): string[] 
 function labelFor(at: number, now: number, cfg: CacheNecromancerConfig, m: CacheNecromancerMarker): CacheNecromancerLabel {
   const left = cfg.ttlMinutes * MIN_MS - (now - at)
   const text = TEXT[cfg.language]
-  if (left <= 0) return { text: text.expired, tone: 'error', color: EXPIRED_COLOR, extra: [] }
+  if (left <= 0) return { text: text.expired, tone: 'error', bg: BG_RED, extra: [] }
   const sec = Math.ceil(left / 1000)
   // 토스트 시점은 색과 별개로 refresh_interval 기준 그대로
   const isWarning = left <= (cfg.ttlMinutes - cfg.warnAfterMinutes) * MIN_MS
   return {
     text: text.left(`${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`),
     tone: isWarning ? 'warning' : 'normal',
-    color: LEVEL_COLOR[Math.min(LEVEL_COLOR.length - 1, Math.floor(sec / 600))] ?? EXPIRED_COLOR,
+    bg: bgFor(sec),
     extra: extraFor(at, cfg, m),
   }
 }
@@ -668,7 +678,8 @@ export const register: Register = on => {
     return r
   })
 
-  // 대기 상태일 때 입력창 아래 힌트 줄 자리에 캐시 줄 한 줄. 아래(다른 플러그인·엔진 힌트 줄)가 그린 것은 그 밑에 둔다.
+  // 대기 상태일 때 입력창 아래 힌트 줄 자리에 캐시 줄 한 줄. strip_position = bottom(기본)이면 아래쪽 줄(next(e) — 엔진 힌트 줄 등) 뒤에
+  // 빈 줄 1개를 두고 띠, top 이면 띠가 먼저(빈 줄 없음). 다른 플러그인 줄과의 위아래는 엔진이 플러그인을 감싸는 순서가 정해 여기서 못 정한다.
   // 입력창 위(AbovePrompt)에 두면 / 명령 목록이 띠 위로 밀려 뜬다
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     ensureTimer($)
@@ -684,17 +695,33 @@ export const register: Register = on => {
     // what-did-i-say 띠와 같은 규격(marginX 1·폭 W·paddingX 2)이라 위아래로 붙으면 한 사각형이 된다
     const W = Math.max(1, columns - 2)
     const extra = fit(line, W - 4 - GEAR_COLS)
+    const strip = (
+      <Box backgroundColor={line.bg ?? BG_RED} marginX={1} paddingX={2} width={W} justifyContent="space-between">
+        {/* 한 인라인 흐름으로 그리게 중첩한다 (형제 Text 는 폭이 어긋나면 따로 줄어들고, HTML surface 는 앞 공백을 접을 수 있다) */}
+        <Text>
+          <Text color={INK} bold>
+            {line.text}
+          </Text>
+          {extra.length > 0 ? <Text color={INK}>{SEP + extra.join(SEP)}</Text> : null}
+        </Text>
+        <Button key="cn-gear" label="⚙" onPress={() => pressed($, openFromBand($))} />
+      </Box>
+    )
+    if ((await read($, config)).stripPosition === 'top') {
+      return (
+        <Box flexDirection="column">
+          {strip}
+          {below}
+        </Box>
+      )
+    }
+    // 빈 줄은 높이 1 의 빈 Box (빈 문자열 Text 는 자식이 없어져 높이 0 이 될 수 있다).
+    // below 는 늘 요소다 (타입이 RenderElement 이고, 2026-12-10 테스트 엔진은 null 을 돌려준 훅을 건너뛰고 엔진 자체 줄을 그렸다)
     return (
       <Box flexDirection="column">
-        <Box backgroundColor={STRIP} marginX={1} paddingX={2} width={W} justifyContent="space-between">
-          {/* 한 인라인 흐름으로 그리게 중첩한다 (형제 Text 는 폭이 어긋나면 따로 줄어들고, HTML surface 는 앞 공백을 접을 수 있다) */}
-          <Text>
-            <Text color={line.color ?? EXPIRED_COLOR}>{line.text}</Text>
-            {extra.length > 0 ? <Text color={EXTRA_COLOR}>{SEP + extra.join(SEP)}</Text> : null}
-          </Text>
-          <Button key="cn-gear" label="⚙" onPress={() => pressed($, openFromBand($))} />
-        </Box>
         {below}
+        <Box height={1} />
+        {strip}
       </Box>
     )
   })

@@ -112,6 +112,7 @@ ok @16:42 (1/2)
 | `[general] cache_ttl_minutes` | 60 | integer ≥1 | Cache lifetime (band countdown and survival time) |
 | `[general] language` | `"en"` | ko/en/ja/zh | Message language |
 | `[display] countdown` | true | true/false | Band below the prompt |
+| `[display] strip_position` | `"bottom"` | bottom/top | Band position. bottom = below the engine hint line (`? for shortcuts` etc.) after one blank line, top = above it (no blank line). Order against other plugins' lines cannot be set |
 
 ```toml
 [general]
@@ -122,6 +123,7 @@ language = "en"                       # ko | en | ja | zh
 
 [display]
 countdown = true                      # cache countdown in the band below the prompt (Claude Code v2.1.286+)
+strip_position = "bottom"             # band position: bottom = below the hint line | top = above the hint line
 ```
 
 - An invalid value (wrong type or out of range) falls back to that key's default (the Python side warns on stderr; the band stays silent).
@@ -130,16 +132,16 @@ countdown = true                      # cache countdown in the band below the pr
 
 ### Settings menu (`/cn:config`)
 
-`/cn:config` (or `[ ⚙ ]` at the right of the band) opens the settings panel (on the right when the screen is wide enough; mods, Claude Code v2.1.286+). The top "This session" part shows one status line plus `[Off]`·`[Auto]`·`[1 hour]`·`[2 hours]`·`[4 hours]`; the bottom "Settings" part has buttons for auto wakes, wake timing, countdown band and language, saved and applied on click. Without mods `/cn:config` only prints the command to run; run it (`python3 ".../scripts/cn_config.py"`) in a new terminal to get a numbered menu.
+`/cn:config` (or `[ ⚙ ]` at the right of the band) opens the settings panel (on the right when the screen is wide enough; mods, Claude Code v2.1.286+). The top "This session" part shows one status line plus `[Off]`·`[Auto]`·`[1 hour]`·`[2 hours]`·`[4 hours]`; the bottom "Settings" part has buttons for auto wakes, wake timing, countdown band, band position and language, saved and applied on click. Without mods `/cn:config` only prints the command to run; run it (`python3 ".../scripts/cn_config.py"`) in a new terminal to get a numbered menu.
 
-- Items: `auto_wakes` (0 off / 1 / 2 default / 3) · `refresh_interval_minutes` (30 / 45 / 50 default) · `countdown` (show / hide) · `language`. Numeric items also accept a typed value instead of a number. Enter = keep.
+- Items: `auto_wakes` (0 off / 1 / 2 default / 3) · `refresh_interval_minutes` (30 / 45 / 50 default) · `countdown` (show / hide) · `strip_position` (bottom default / top) · `language`. Numeric items also accept a typed value instead of a number. Enter = keep.
 - The current value shown is the value actually in effect (old keys and invalid values show as ignored). Text follows `language`.
 - Saving removes ignored old key lines and old section headers left empty (comment lines stay).
 - `cache_ttl_minutes` is not in the menu — setting it to `refresh_interval_minutes` or below leaves no window to wake in. Edit the file directly to change it.
 
 ## Countdown Band (v0.9.0)
 
-Once all work is done and Claude is waiting for your input, the band right below the prompt (above the `? for shortcuts` hint line) shows the time left before the cache dies, ticking down every second.
+Once all work is done and Claude is waiting for your input, the band below the prompt shows the time left before the cache dies, ticking down every second. Pick its position with `[display] strip_position` (v0.14.0): `bottom` (default) puts it after the lines drawn beneath this plugin (such as the engine's `? for shortcuts` hint line), with one blank line between; `top` puts it above those lines with no blank line. Its order relative to other plugins' lines follows the order in which Claude Code wraps plugins, so no setting can choose it.
 
 ```
   Cache 59:11 left       (language = "en", default)
@@ -163,7 +165,7 @@ Wake info for this time away is appended to the countdown with ` · ` (v0.12.0):
 - When the band is narrow, the revived count goes first, then wakes left. Nothing is appended after expiry.
 
 - The reference time is the last main-conversation model request that actually read or wrote the cache (subagent requests and failed requests don't count). Wake turns are main-conversation requests too, so they should restart the count from 60:00 (not yet observed).
-- The countdown color changes every 10 minutes of time left (v0.11.0): 60–50 min slate #b8c4d4 → 50–40 blue #8ec5ff → 40–30 green #8fe3a1 → 30–20 yellow #f2d16b → 20–10 orange #ffb454 → 10–0 and expired red #ff7b7b (a boundary belongs to the upper range — 50:00 is slate). The appended info stays slate.
+- The band background changes in 3 steps of time left (v0.14.0): 40 min or more green #4fae70 → 10 min or more orange #e0a040 → under 10 min and expired red #e06c66 (a boundary belongs to the upper range — 40:00 is green, orange from 39:59, red from 09:59). Text is #111111 for both the countdown (bold) and the appended info.
 - After `refresh_interval_minutes` (default 50 → 10 minutes left) a `Cache: 10 min left` toast fires; after `cache_ttl_minutes` it shows `Cache expired` with a toast. Each fires once per reference time.
 - **Hidden while work is running** — while Claude is answering, or while a background agent (subagent etc.) is still `pending`/`running`/`waiting` after the main turn ended. The cache clock keeps running, so warning and expiry toasts still fire meanwhile. It stays while you are typing (v0.11.1).
   - A teammate in its own terminal window may stay `running` after its window is closed or dies, and the band can stay hidden meanwhile.
@@ -171,7 +173,7 @@ Wake info for this time away is appended to the countdown with ` · ` (v0.12.0):
 - Right after `/compact` the band is cleared too, and counting restarts from the next answer's cache request (v0.9.1). An automatic compact in the middle of an answer leaves it as is.
 - `[display] countdown = false` turns off both the band and the toasts (wakes keep working). Text follows `[general] language` (ko/en/ja/zh, default en). The band re-reads setting changes within 5 seconds (v0.13.0). When `/reload-plugins` loads the mod anew, the band and tick restart on the next request or screen redraw (v0.11.0).
 - If the config file has a syntax error, both Python (wake, `/cn:status`) and the band drop the whole file and use defaults (settings are parsed by Python only).
-- With the what-did-i-say plugin's band box, this line sits on top and the request box below it.
+- The what-did-i-say plugin always draws its request box above the lines beneath it. Its order against this band is set by the order in which plugins are wrapped (see above).
 
 **Requires Claude Code v2.1.286 or later** (mods = function-hook plugins, loaded through the `modules` entry of `hooks/hooks.json`). Since v0.10.0 the mod also runs the wake, so on v2.1.200–v2.1.241, where the `modules` key is ignored without error, the band and wakes are both missing and only `/cn:*` remains (`modules` being ignored measured on v2.1.200 and later; older versions not checked). On v2.1.242–v2.1.285 mods sit behind a server rollout flag, so the band and wakes may work depending on the environment (flag-on environments not tested). Evidence: measured on 2026-10-07 with an isolated config on v2.1.200, v2.1.241 and v2.1.242–v2.1.286; `claude plugin test` passes on v2.1.287, v2.1.290, v2.1.291 and v2.1.292.
 

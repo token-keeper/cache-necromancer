@@ -31,8 +31,9 @@ _ITEM = {i["key"]: i for i in SCHEMA}
 _AUTO = _ITEM["auto_wakes"]
 _INTERVAL = _ITEM["refresh_interval_minutes"]
 _COUNTDOWN = _ITEM["countdown"]
+_STRIP = _ITEM["strip_position"]
 _LANG = _ITEM["language"]
-_KEEP_ALL = ["", "", "", ""]  # SCHEMA 4개 항목 전부 Enter
+_KEEP_ALL = ["", "", "", "", ""]  # SCHEMA 5개 항목 전부 Enter
 
 
 def _inputs(*values):
@@ -49,6 +50,7 @@ def test_schema_covers_user_keys():
         ("general", "auto_wakes"),
         ("general", "refresh_interval_minutes"),
         ("display", "countdown"),
+        ("display", "strip_position"),
         ("general", "language"),
     }
 
@@ -57,6 +59,7 @@ def test_schema_presets():
     assert _AUTO["options"] == ["0", "1", "2", "3"]
     assert _INTERVAL["options"] == ["30", "45", "50"]  # 2·90 프리셋 삭제
     assert _LANG["options"] == ["en", "ko", "ja", "zh"]
+    assert _STRIP["options"] == ["bottom", "top"]
 
 
 def test_every_language_has_text_for_every_item():
@@ -75,6 +78,7 @@ def test_current_value_from_config_defaults():
     assert current_value(cfg, _AUTO) == 2
     assert current_value(cfg, _INTERVAL) == 50
     assert current_value(cfg, _COUNTDOWN) is True
+    assert current_value(cfg, _STRIP) == "bottom"
     assert current_value(cfg, _LANG) == "en"
 
 
@@ -348,7 +352,7 @@ def test_apply_changes_cancels_save_on_non_utf8_file(tmp_path, capsys):
 
 def test_run_tui_applies_only_changed(tmp_path):
     path = tmp_path / "config.toml"
-    changes = run_tui(path, input_fn=_inputs("1", "", "", ""))  # auto_wakes=0
+    changes = run_tui(path, input_fn=_inputs("1", "", "", "", ""))  # auto_wakes=0
     assert [c[0]["key"] for c in changes] == ["auto_wakes"]
     assert tomllib.loads(path.read_text())["general"]["auto_wakes"] == 0
 
@@ -361,7 +365,7 @@ def test_run_tui_no_change_when_all_kept(tmp_path):
 
 def test_run_tui_selecting_same_value_is_not_a_change(tmp_path):
     path = tmp_path / "config.toml"
-    changes = run_tui(path, input_fn=_inputs("3", "", "", ""))  # auto_wakes 기본 2 다시 선택
+    changes = run_tui(path, input_fn=_inputs("3", "", "", "", ""))  # auto_wakes 기본 2 다시 선택
     assert changes == []
     assert not path.exists()
 
@@ -410,10 +414,10 @@ def _run_json(cn_root, capsys):
 def test_json_defaults_without_file_and_does_not_create(cn_root, capsys):
     data = _run_json(cn_root, capsys)
     assert data["config"] == {"ttlMinutes": 60, "warnAfterMinutes": 50, "autoWakes": 2,
-                              "countdown": True, "language": "en"}
+                              "countdown": True, "stripPosition": "bottom", "language": "en"}
     assert [i["id"] for i in data["items"]] == [
         "general.auto_wakes", "general.refresh_interval_minutes",
-        "display.countdown", "general.language"]
+        "display.countdown", "display.strip_position", "general.language"]
     assert not (cn_root / "config.toml").exists()
 
 
@@ -421,12 +425,15 @@ def test_json_items_follow_language_and_current(cn_root, capsys):
     (cn_root / "config.toml").write_text(
         '[general]\nlanguage = "ko"\nauto_wakes = 7\n[display]\ncountdown = false\n', encoding="utf-8")
     data = _run_json(cn_root, capsys)
-    auto, _, countdown, _ = data["items"]
+    auto, _, countdown, strip, _ = data["items"]
     assert auto["label"] == "자동 깨우기 — 자리비움마다 최대 횟수"
     assert auto["current"] == "7"  # 옵션 밖 값 — options 는 그대로
     assert [o["value"] for o in auto["options"]] == ["0", "1", "2", "3"]
     assert auto["options"][0]["text"] == "0 · 끔 (띠·토스트만)"
     assert countdown["current"] == "false"
+    assert strip["label"] == "캐시 띠 위치"
+    assert strip["current"] == "bottom"
+    assert strip["options"] == [{"value": "bottom", "text": "bottom · 아래"}, {"value": "top", "text": "top · 위"}]
 
 
 def test_json_invalid_value_warns_and_exit_0(cn_root, capsys):
@@ -448,6 +455,13 @@ def test_set_saves_with_0600_and_one_line(cn_root, capsys):
     assert [p.name for p in cn_root.iterdir()] == ["config.toml"]  # 임시 파일 안 남음
 
 
+def test_set_strip_position_saves_quoted(cn_root, capsys):
+    path = cn_root / "config.toml"
+    assert main(["--set", "display.strip_position=top"]) == 0
+    assert 'strip_position = "top"' in path.read_text(encoding="utf-8")
+    assert load_config(path).display.strip_position == "top"
+
+
 def test_set_keeps_0600_after_overwrite(cn_root, capsys):
     path = cn_root / "config.toml"
     path.write_text("[general]\nauto_wakes = 1\n", encoding="utf-8")
@@ -460,6 +474,7 @@ def test_set_keeps_0600_after_overwrite(cn_root, capsys):
 @pytest.mark.parametrize("arg", [
     "general.auto_wakes=11", "general.auto_wakes=-1", "general.auto_wakes=abc",
     "general.refresh_interval_minutes=0", "display.countdown=yes", "general.language=fr",
+    "display.strip_position=middle",
     "general.cache_ttl_minutes=30", "nope", "general.refresh_interval_minutes=60",
 ])
 def test_set_rejects_bad_key_or_value(cn_root, capsys, arg):
@@ -529,7 +544,7 @@ def test_run_tui_rejects_interval_ge_ttl(tmp_path, capsys):
     """메뉴 직접 입력도 --set 처럼 interval ≥ ttl 을 거부 — 현재값 유지 + 안내."""
     path = tmp_path / "config.toml"
     path.write_text("[general]\ncache_ttl_minutes = 60\nrefresh_interval_minutes = 50\n", encoding="utf-8")
-    changes = run_tui(path, input_fn=_inputs("", "75", "", ""))
+    changes = run_tui(path, input_fn=_inputs("", "75", "", "", ""))
     assert changes == []
     assert "Wake timing must be shorter than the cache TTL of 60 min: 75" in capsys.readouterr().out
     assert load_config(path).refresh_interval_minutes == 50
