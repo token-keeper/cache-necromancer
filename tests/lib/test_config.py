@@ -25,6 +25,7 @@ def test_defaults_when_file_missing(tmp_path):
     assert c.cache_ttl_minutes == 60
     assert c.language == "en"
     assert c.display.countdown is True
+    assert c.display.strip_position == "bottom"
 
 
 def test_set_cap_is_10():
@@ -45,11 +46,13 @@ def test_all_keys_loaded(tmp_path):
     c = _load(
         tmp_path,
         '[general]\nauto_wakes = 3\nrefresh_interval_minutes = 45\n'
-        'cache_ttl_minutes = 5\nlanguage = "ko"\n[display]\ncountdown = false\n',
+        'cache_ttl_minutes = 5\nlanguage = "ko"\n[display]\ncountdown = false\n'
+        'strip_position = "top"\n',
     )
     assert (c.auto_wakes, c.refresh_interval_minutes, c.cache_ttl_minutes) == (3, 45, 5)
     assert c.language == "ko"
     assert c.display.countdown is False
+    assert c.display.strip_position == "top"
 
 
 def test_auto_wakes_0_allowed(tmp_path):
@@ -124,6 +127,13 @@ class TestInvalidValues:
         c = _load(tmp_path, '[display]\ncountdown = "no"\n')
         assert c.display.countdown is True
         assert "display.countdown" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("value", ['"middle"', '"Top"', "1", "true"])
+    def test_strip_position_invalid(self, tmp_path, capsys, value):
+        c = _load(tmp_path, f'[display]\ncountdown = false\nstrip_position = {value}\n')
+        assert c.display.strip_position == "bottom"
+        assert c.display.countdown is False  # 잘못된 키만 기본값
+        assert "[cn:warn] invalid display.strip_position:" in capsys.readouterr().err
 
     def test_non_table_section_ignored(self, tmp_path):
         assert _load(tmp_path, 'general = 5\n') == Config()

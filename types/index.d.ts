@@ -2,10 +2,10 @@
 export type CacheNecromancerTime = number | null
 
 /**
- * 띠에 그릴 캐시 줄 (tick이 계산, render는 읽기만). tone 은 토스트 판정, color 는 남은 시간 10분 구간 글자색,
- * extra 는 카운트다운 뒤에 ' · ' 로 붙는 정보 (폭이 좁으면 앞에서부터 생략)
+ * 띠에 그릴 캐시 줄 (tick이 계산, render는 읽기만). tone 은 토스트 판정, bg 는 띠 배경색(남은 시간 3단계: 40분 이상 초록 ·
+ * 10분 이상 주황 · 그 아래와 만료 빨강), extra 는 카운트다운 뒤에 ' · ' 로 붙는 정보 (폭이 좁으면 앞에서부터 생략)
  */
-export type CacheNecromancerLabel = { text: string; tone: 'normal' | 'warning' | 'error'; color: string; extra: string[] } | null
+export type CacheNecromancerLabel = { text: string; tone: 'normal' | 'warning' | 'error'; bg: string; extra: string[] } | null
 
 /** Python 이 쓰는 이 세션의 marker 파일에서 읽은 값. 없음·깨짐이면 null */
 export type CacheNecromancerMarker = {
@@ -33,9 +33,13 @@ export type CacheNecromancerConfig = {
   language: CacheNecromancerLanguage
   /** [general] auto_wakes — 자리비움마다 자동 깨우기 최대 횟수 (0~10, 아니면 2) */
   autoWakes: number
+  /** [display] strip_position — 띠 위치 (bottom = 아래쪽 줄(엔진 힌트 줄 등) 뒤 빈 줄 1개 다음, top = 그 줄들 위). 다른 플러그인과의 위아래는 엔진의 감싸는 순서가 정한다. 기본 bottom */
+  stripPosition: CacheNecromancerStripPosition
 }
 
 export type CacheNecromancerLanguage = 'ko' | 'en' | 'ja' | 'zh'
+
+export type CacheNecromancerStripPosition = 'bottom' | 'top'
 
 /** cn_config.py --json 의 items 한 줄 — 설정 패널 "전체 설정"의 항목 (문구는 Python 이 언어별로 준다) */
 export type CacheNecromancerItem = {

@@ -70,6 +70,7 @@ function fakeConfig(text = '') {
     autoWakes: int('auto_wakes', 2),
     countdown: get('countdown') !== 'false',
     language: get('language') ?? 'en',
+    stripPosition: get('strip_position') ?? 'bottom',
   }
 }
 // 대부분의 테스트는 한국어 설정으로 돈다. 기본값(en)·다른 언어는 따로 확인한다
@@ -184,16 +185,21 @@ const band = (surface: (typeof SURFACES)[number], over: BandOver = {}) => {
 }
 
 // 두 surface에 띠를 그려 캐시 줄(글자·색)을 읽는다. 두 surface 결과는 같아야 한다.
-// 줄은 바깥 Text(전체 글자) 안에 카운트다운 Text·뒤 정보 Text 를 중첩한다: text 는 바깥 글자, color 는 카운트다운 색, extraColor 는 뒤 정보 색
+// 줄은 바깥 Text(전체 글자) 안에 카운트다운 Text·뒤 정보 Text 를 중첩한다: text 는 바깥 글자, bg 는 띠(배경색 있는 Box) 배경,
+// color·bold 는 카운트다운 글자색·굵기, extraColor·extraBold 는 뒤 정보 색·굵기
 async function shown($: Engine, over: BandOver = {}) {
   const seen = []
   for (const surface of SURFACES) {
     const ui = await $.ui.mount(band(surface, over))
     const [outer, countdown, extra] = (await ui.findAll({ type: 'Text' })).filter(t => t.text !== 'below')
+    const strip = (await ui.findAll({ type: 'Box' })).find(b => b.props['backgroundColor'] !== undefined)
     seen.push({
       text: outer?.text,
+      bg: strip?.props['backgroundColor'],
       color: countdown?.props['color'],
+      bold: countdown?.props['bold'],
       extraColor: extra?.props['color'],
+      extraBold: extra?.props['bold'],
       tree: await ui.drawn(),
     })
     await ui.unmount()
@@ -213,19 +219,20 @@ test('요청 전에는 tick이 돌아도 띠에 아무것도 더하지 않는다
   expect(w.toasts).toEqual([])
 })
 
-test('요청 49초 뒤 59:11, 남색 띠(wdis와 같은 규격)가 위·아래 트리가 밑', async ($, on) => {
+test('요청 49초 뒤 59:11, 기본(bottom)은 아래 트리 → 빈 줄 1개 → 초록 띠(wdis와 같은 규격)', async ($, on) => {
   const w = setup(on)
   await start($)
   await step($, w)
   await w.clock.advance(49_000)
   const s = await shown($)
-  expect(s).toMatchObject({ text: '캐시 59:11 남음', color: '#b8c4d4' })
+  expect(s).toMatchObject({ text: '캐시 59:11 남음', bg: '#4fae70', color: '#111111', bold: true })
   expect(s?.tree).toMatchObject({
     type: 'Box',
     props: { flexDirection: 'column' },
     children: [
-      { type: 'Box', props: { backgroundColor: '#1f2d3d', marginX: 1, paddingX: 2, width: 78 } },
       { type: 'Text', children: ['below'] },
+      { type: 'Box', props: { height: 1 } },
+      { type: 'Box', props: { backgroundColor: '#4fae70', marginX: 1, paddingX: 2, width: 78 } },
     ],
   })
 })
@@ -244,7 +251,7 @@ test('답변 중·폭을 모를 때(viewport 없음)는 표시하지 않고(아�
   expect((await shown($, { isDraft: true }))?.text).toBe('캐시 59:59 남음')
 })
 
-test('띠 폭 W 는 터미널 폭 - 2, 엔진 힌트 줄은 띠 아래', async ($, on) => {
+test('띠 폭 W 는 터미널 폭 - 2, 기본(bottom)은 엔진 힌트 줄이 띠 위', async ($, on) => {
   const w = setup(on)
   await start($)
   await step($, w)
@@ -252,7 +259,7 @@ test('띠 폭 W 는 터미널 폭 - 2, 엔진 힌트 줄은 띠 아래', async (
   expect((await shown($, { columns: 120 }))?.tree).toMatchObject({
     type: 'Box',
     props: { flexDirection: 'column' },
-    children: [{ type: 'Box', props: { width: 118 } }, { type: 'Text', children: ['below'] }],
+    children: [{ type: 'Text', children: ['below'] }, { type: 'Box', props: { height: 1 } }, { type: 'Box', props: { width: 118 } }],
   })
 })
 
@@ -261,21 +268,21 @@ test('50분 경과: 경고 토스트 1회, 이후 중복 없음 (색은 남은 �
   await start($)
   await step($, w)
   await w.clock.advance(50 * MIN - 1000)
-  expect(await shown($)).toMatchObject({ text: '캐시 10:01 남음', color: '#ffb454' })
+  expect(await shown($)).toMatchObject({ text: '캐시 10:01 남음', bg: '#e0a040' })
   expect(w.toasts).toEqual([])
   await w.clock.advance(1000)
-  expect(await shown($)).toMatchObject({ text: '캐시 10:00 남음', color: '#ffb454' })
+  expect(await shown($)).toMatchObject({ text: '캐시 10:00 남음', bg: '#e0a040' })
   expect(w.toasts).toEqual([WARN])
   await w.clock.advance(2 * MIN)
   expect(w.toasts).toEqual([WARN])
 })
 
-test('60분 경과: 만료색(#ff7b7b) 캐시 만료 + 만료 토스트 1회, 이후 중복 없음', async ($, on) => {
+test('60분 경과: 빨강 배경(#e06c66) 캐시 만료 + 만료 토스트 1회, 이후 중복 없음', async ($, on) => {
   const w = setup(on)
   await start($)
   await step($, w)
   await w.clock.advance(60 * MIN)
-  expect(await shown($)).toMatchObject({ text: '캐시 만료', color: '#ff7b7b' })
+  expect(await shown($)).toMatchObject({ text: '캐시 만료', bg: '#e06c66', color: '#111111' })
   expect(w.toasts).toEqual([WARN, EXPIRED])
   await w.clock.advance(2 * MIN)
   expect(w.toasts).toEqual([WARN, EXPIRED])
@@ -358,9 +365,9 @@ test('cache_ttl_minutes·refresh_interval_minutes 를 읽어 남은 시간·경�
   await start($)
   await step($, w)
   await w.clock.advance(49_000)
-  expect(await shown($)).toMatchObject({ text: '캐시 29:11 남음', color: '#f2d16b' })
+  expect(await shown($)).toMatchObject({ text: '캐시 29:11 남음', bg: '#e0a040' })
   await w.clock.advance(25 * MIN - 49_000)
-  expect(await shown($)).toMatchObject({ text: '캐시 05:00 남음', color: '#ff7b7b' })
+  expect(await shown($)).toMatchObject({ text: '캐시 05:00 남음', bg: '#e06c66' })
   expect(w.toasts).toEqual(['캐시 5분 남음'])
   await w.clock.advance(5 * MIN)
   expect((await shown($))?.text).toBe('캐시 만료')
@@ -395,6 +402,8 @@ for (const [name, fail] of [
   ['exit≠0', (w: World) => (w.configOut = { exitCode: 1, stdout: '' })],
   ['JSON 깨짐', (w: World) => (w.configOut = { exitCode: 0, stdout: '{"config": ' })],
   ['config 모양 틀림', (w: World) => (w.configOut = { exitCode: 0, stdout: JSON.stringify({ config: { ...fakeConfig(), ttlMinutes: '60' } }) })],
+  ['stripPosition 틀림', (w: World) => (w.configOut = { exitCode: 0, stdout: JSON.stringify({ config: { ...fakeConfig(), stripPosition: 'middle' } }) })],
+  ['stripPosition 없음(0.13.0 모양)', (w: World) => (w.configOut = { exitCode: 0, stdout: JSON.stringify({ config: { ...fakeConfig(), stripPosition: undefined } }) })],
 ] as const) {
   test(`--json 을 못 쓰면 기본값, 디버그 로그는 1회만 — ${name}`, async ($, on) => {
     const w = setup(on)
@@ -1270,47 +1279,114 @@ for (const withStart of [true, false]) {
   })
 }
 
-// ── 카운트다운 글자색: 남은 시간 10분 구간 6단계 (경계는 위 구간), 뒤 정보는 회청 ──
-for (const [left, color] of [
-  ['59:59', '#b8c4d4'],
-  ['50:00', '#b8c4d4'],
-  ['49:59', '#8ec5ff'],
-  ['40:00', '#8ec5ff'],
-  ['39:59', '#8fe3a1'],
-  ['30:00', '#8fe3a1'],
-  ['29:59', '#f2d16b'],
-  ['20:00', '#f2d16b'],
-  ['19:59', '#ffb454'],
-  ['10:00', '#ffb454'],
-  ['09:59', '#ff7b7b'],
-  ['00:01', '#ff7b7b'],
+// ── 띠 배경: 남은 시간 3단계 (경계는 위 구간 — 표시 초 기준), 글자는 카운트다운·뒤 정보 모두 #111111 ──
+for (const [left, bg] of [
+  ['59:59', '#4fae70'],
+  ['40:00', '#4fae70'],
+  ['39:59', '#e0a040'],
+  ['10:00', '#e0a040'],
+  ['09:59', '#e06c66'],
+  ['00:01', '#e06c66'],
 ] as const) {
-  test(`남은 ${left} 이면 글자색 ${color}`, async ($, on) => {
+  test(`남은 ${left} 이면 배경 ${bg}`, async ($, on) => {
     const w = setup(on)
     await start($)
     await step($, w)
     const [mm = 0, ss = 0] = left.split(':').map(Number)
     await w.clock.advance(60 * MIN - (mm * 60 + ss) * 1000)
-    expect(await shown($)).toMatchObject({ text: `캐시 ${left} 남음`, color })
+    expect(await shown($)).toMatchObject({ text: `캐시 ${left} 남음`, bg, color: '#111111', bold: true })
   })
 }
 
-test('ttl 이 60분보다 길어도 남은 분으로 색을 정한다 (90분 ttl: 89:00 회청, 45:00 파랑)', async ($, on) => {
+test('만료면 배경 빨강(#e06c66)', async ($, on) => {
+  const w = setup(on)
+  await start($)
+  await step($, w)
+  await w.clock.advance(61 * MIN)
+  expect(await shown($)).toMatchObject({ text: '캐시 만료', bg: '#e06c66', color: '#111111' })
+})
+
+test('ttl 이 60분보다 길어도 남은 초로 색을 정한다 (90분 ttl: 89:00·40:00 초록, 39:59 주황)', async ($, on) => {
   const w = setup(on, undefined, { [CONFIG]: '[general]\nlanguage = "ko"\ncache_ttl_minutes = 90\nrefresh_interval_minutes = 80\n' })
   await start($)
   await step($, w)
   await w.clock.advance(MIN)
-  expect(await shown($)).toMatchObject({ text: '캐시 89:00 남음', color: '#b8c4d4' })
-  await w.clock.advance(44 * MIN)
-  expect(await shown($)).toMatchObject({ text: '캐시 45:00 남음', color: '#8ec5ff' })
+  expect(await shown($)).toMatchObject({ text: '캐시 89:00 남음', bg: '#4fae70' })
+  await w.clock.advance(49 * MIN)
+  expect(await shown($)).toMatchObject({ text: '캐시 40:00 남음', bg: '#4fae70' })
+  await w.clock.advance(1000)
+  expect(await shown($)).toMatchObject({ text: '캐시 39:59 남음', bg: '#e0a040' })
 })
 
-test('뒤 정보는 카운트다운 색과 무관하게 회청(#b8c4d4)', async ($, on) => {
+test('뒤 정보도 카운트다운과 같은 글자색(#111111), 굵기는 카운트다운만', async ($, on) => {
   const w = setup(on, undefined, { [CONFIG]: AUTO, [MARKER]: '{"wake_count": 0}' })
   await start($)
   await step($, w)
   await w.clock.advance(55 * MIN)
-  expect(await shown($)).toMatchObject({ text: `캐시 05:00 남음 · 깨우기 2회 남음 (${until(2)}까지)`, color: '#ff7b7b', extraColor: '#b8c4d4' })
+  const s = await shown($)
+  expect(s).toMatchObject({ text: `캐시 05:00 남음 · 깨우기 2회 남음 (${until(2)}까지)`, bg: '#e06c66', color: '#111111', bold: true, extraColor: '#111111' })
+  expect(s?.extraBold).toBeUndefined()
+})
+
+// ── 띠 위치: [display] strip_position (bottom 기본 = 아래 트리 → 빈 줄 → 띠, top = 띠 → 아래 트리, 빈 줄 없음) ──
+for (const columns of [39, 90, 128]) {
+  test(`strip_position = "top" 이면 띠가 먼저, 빈 줄 없음 · 폭·규격은 bottom 과 같다 (columns ${columns})`, async ($, on) => {
+    const w = setup(on, undefined, { [CONFIG]: '[general]\nlanguage = "ko"\n[display]\nstrip_position = "top"\n' })
+    await start($)
+    await step($, w)
+    await w.clock.advance(49_000)
+    const strip = { type: 'Box', props: { backgroundColor: '#4fae70', marginX: 1, paddingX: 2, width: columns - 2, justifyContent: 'space-between' } }
+    const top = await shown($, { columns })
+    expect(top?.tree).toEqual(expect.objectContaining({ type: 'Box', props: { flexDirection: 'column' } }))
+    expect(top?.tree).toMatchObject({ children: [strip, { type: 'Text', children: ['below'] }] })
+    expect((top?.tree as { children?: unknown[] }).children).toHaveLength(2)
+  })
+}
+
+test('strip_position 이 바뀌면 5초 안에 순서가 바뀐다 (bottom → top → bottom)', async ($, on) => {
+  const files: Record<string, string> = { ...KO }
+  const w = setup(on, undefined, files)
+  await start($)
+  await step($, w)
+  await w.clock.advance(1000)
+  const order = async () => ((await shown($))?.tree as { children: { type: string; props?: Record<string, unknown> }[] }).children.map(c => (c.props?.['backgroundColor'] ? 'strip' : c.props?.['height'] === 1 ? 'blank' : c.type))
+  expect(await order()).toEqual(['Text', 'blank', 'strip'])
+  files[CONFIG] = '[general]\nlanguage = "ko"\n[display]\nstrip_position = "top"\n'
+  await w.clock.advance(5000)
+  expect(await order()).toEqual(['strip', 'Text'])
+  files[CONFIG] = '[general]\nlanguage = "ko"\n[display]\nstrip_position = "bottom"\n'
+  await w.clock.advance(5000)
+  expect(await order()).toEqual(['Text', 'blank', 'strip'])
+})
+
+test('bottom 의 빈 줄은 자식 없는 높이 1 Box 하나다 (빈 문자열 Text 가 아니다)', async ($, on) => {
+  const w = setup(on)
+  await start($)
+  await step($, w)
+  await w.clock.advance(1000)
+  const children = ((await shown($))?.tree as { children: unknown[] }).children
+  expect(children).toHaveLength(3)
+  expect(children[1]).toEqual(expect.objectContaining({ type: 'Box', props: { height: 1 } }))
+  expect((children[1] as { children?: unknown[] }).children ?? []).toEqual([])
+})
+
+// ── label shape 태그: 옛 모듈(v0.12, color = 글자색)이 남긴 값은 새 렌더에서 읽지 않는다 ──
+test('v0.12 shape 의 label 은 없는 것으로 읽혀 띠를 그리지 않고, 다음 tick 이 새 배경으로 그린다', async ($, on) => {
+  const w = setup(on)
+  let isStale = true
+  on('state.get', (_$, e, next) => {
+    if (isStale && e.key === 'label') return { value: { value: { shape: 'v0.12', value: { text: '캐시 59:59 남음', tone: 'normal', color: '#b8c4d4', extra: [] } }, version: 1 } }
+    return next(e)
+  })
+  on('state.set', (_$, e, next) => {
+    if (e.key === 'label') isStale = false
+    return next(e)
+  })
+  await start($)
+  await step($, w)
+  expect((await shown($))?.text).toBeUndefined()
+  await w.clock.advance(1000)
+  expect(await shown($)).toMatchObject({ text: '캐시 59:59 남음', bg: '#4fae70' })
 })
 
 // ── /cn:* 명령: mod 가 Python 스크립트를 직접 실행해 답한다 (next 안 부름 → 입력창에 명령이 다시 들어가지 않음) ──

@@ -15,6 +15,7 @@ def test_creates_default_when_missing(tmp_path):
     assert 'language = "en"' in content
     assert "[display]" in content
     assert "countdown = true" in content
+    assert 'strip_position = "bottom"' in content
     for old in ("[wake]", "[notify]", "[advanced]", "arm =", "grace_seconds",
                 "max_refresh_count", "enabled =", "mode ="):
         assert old not in content
