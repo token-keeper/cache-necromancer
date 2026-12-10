@@ -6,7 +6,7 @@
 
 | 구성요소 | 위치 | 하는 일 |
 |---|---|---|
-| mod | `hooks/register.tsx` (`hooks.json` 의 `modules`) | 입력창 아래 띠(`PromptHint` 자리, 엔진 힌트 줄 위 — 카운트다운·10분 구간 6단계 색·뒤 정보: 살린 횟수·남은 깨우기 또는 깨우기 꺼짐과 생존 시각), 경고·만료 토스트, 1초 tick 의 깨우기 타이머, 충전·끔 해제·`auto_wakes` 변경 시 재판정 |
+| mod | `hooks/register.tsx` (`hooks.json` 의 `modules`) | 입력창 아래 띠(`PromptHint` 자리, `[display] strip_position` 이 bottom(기본)이면 아래쪽 줄(엔진 힌트 줄 등) 뒤 빈 줄 1개 다음, top 이면 그 위. 다른 플러그인 줄과의 위아래는 엔진이 플러그인을 감싸는 순서가 정함 — 카운트다운·남은 시간 3단계 배경색·뒤 정보: 살린 횟수·남은 깨우기 또는 깨우기 꺼짐과 생존 시각), 경고·만료 토스트, 1초 tick 의 깨우기 타이머, 충전·끔 해제·`auto_wakes` 변경 시 재판정 |
 | Stop·StopFailure 훅 | `scripts/on_recap.py` | `marker.latest_fire`(마지막 turn 끝 시각) 기록 — API 오류로 끝난 turn(`StopFailure`)도 같게 기록해 진행 중 turn 판정이 풀린다. config.toml 없으면 기본 템플릿 생성. 출력 없음 |
 | UserPromptSubmit 훅 | `scripts/on_user_prompt.py` | ping·`/cn:*` 를 뺀 모든 프롬프트에 `last_turn_start_at_ns`(turn 시작) 기록. 그중 진짜 사용자 입력이면 `wake_count` 0·`last_user_activity_at_ns` 갱신(깨운 적 있으면 `[return]` 로그), 복귀 판정 시 `/cn:set` 덮어쓰기 해제. `<task-notification>`·`<cross-session-message`·`<teammate-message` 는 turn 시작만 기록하고 활동으로 안 셈. `wake_off` 는 안 건드림 |
 | SessionStart 훅 (`clear\|compact`) | `scripts/on_session_start.py` | `suppressed_at_ns` 기록 — 그 뒤 진짜 입력이나 Stop 이 올 때까지 깨우기 억제 |
